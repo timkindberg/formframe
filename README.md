@@ -209,7 +209,8 @@ structural form input.
 |---|---|---|
 | Zod v4 | `zodToTree` from the maintained `@formframe/input-zod` package | `fromStandardSchema` (Core), or the form library's Standard Schema resolver |
 | JSON Schema draft-07 | `jsonSchemaToTree` from the maintained `@formframe/input-jsonschema` package | Copy `ajvValidator.recipe.ts` from the examples |
-| ArkType / Valibot | No maintained input package yet; a compiler can target Core's public tree builders | `fromStandardSchema` |
+| ArkType 3 | `arktypeToTree` from `@formframe/input-arktype` (MVP, unpublished; runtime-tree typing only) | `fromStandardSchema` (Core) |
+| Valibot | No maintained input package yet; a compiler can target Core's public tree builders | `fromStandardSchema` |
 | Your own source | Write a small compiler against Core's public builders | Supply any FormFrame `Validator`, produced by a recipe you own |
 
 Switching the quick start to JSON Schema changes the compiler, not the React
