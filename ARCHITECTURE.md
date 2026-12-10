@@ -137,6 +137,7 @@ Use the catalogs for triage — don't assume a keyword or Zod construct works be
 
 - JSON Schema: [packages/input-jsonschema/SUPPORT_CATALOG.md](./packages/input-jsonschema/SUPPORT_CATALOG.md) (bead `jsonschema-form-00s`)
 - Zod v4: [packages/input-zod/SUPPORT_CATALOG.md](./packages/input-zod/SUPPORT_CATALOG.md) (bead `jsonschema-form-5ss.6`)
+- ArkType 3: [packages/input-arktype/SUPPORT_CATALOG.md](./packages/input-arktype/SUPPORT_CATALOG.md) (#183)
 
 ## What We Decided Against
 
