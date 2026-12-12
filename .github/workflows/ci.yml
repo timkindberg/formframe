@@ -16,7 +16,9 @@ permissions:
 jobs:
   gate:
     name: gate
-    runs-on: ubuntu-latest
+    # Pinned: Playwright has no chromium build for ubuntu 26.04, which
+    # ubuntu-latest now resolves to (#185). Unpin once Playwright supports it.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v7
