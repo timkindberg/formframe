@@ -57,12 +57,12 @@
   },
   "peerDependencies": {
     "@formframe/core": "*",
-    "arktype": "^3"
+    "arktype": "~3.0.6"
   },
   "devDependencies": {
     "@formframe/core": "*",
     "@formframe/input-conformance": "*",
-    "arktype": "^3.0.6",
+    "arktype": "~3.0.6",
     "typescript": "^5.3.3",
     "vitest": "^4.0.9"
   }

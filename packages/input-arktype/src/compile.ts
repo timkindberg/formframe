@@ -26,6 +26,7 @@ import type {
 } from '@formframe/core'
 import type { Type } from 'arktype'
 import {
+  acceptsUndefined,
   asNode,
   asType,
   readArray,
@@ -49,12 +50,14 @@ function origin(node: ArkNode): { source: string; schema: Type } {
 
 /** Compile one declared node into the neutral node its structure calls for — the
  * same dispatch a group applies to each property and an array to its element.
- * `required` is decided by the caller (the owning prop's kind). */
+ * `required` comes from the caller (the owning prop's kind) and is dropped when
+ * the value itself admits `undefined` (`T | undefined`). */
 function compileNode(
   path: string,
   outer: ArkNode,
-  required: boolean
+  keyRequired: boolean
 ): AnyNode<Type> {
+  const required = keyRequired && !acceptsUndefined(outer)
   const branches = unwrap(outer)
   const shape = shapeOf(branches)
   const inner = single(branches)

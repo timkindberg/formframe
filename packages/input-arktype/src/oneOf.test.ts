@@ -1,5 +1,5 @@
 import { describe, it, expect, expectTypeOf } from 'vitest'
-import { type } from 'arktype'
+import { type, type Type } from 'arktype'
 import { oneOf } from './oneOf'
 
 describe('oneOf', () => {
@@ -31,7 +31,16 @@ describe('oneOf', () => {
     })
   })
 
-  it('throws with no values', () => {
+  it('spreading a widened array is a type error (add as const)', () => {
+    const widened: string[] = ['a', 'b']
+    const sizes = ['S', 'M'] as const
+    // @ts-expect-error: a spread needs a tuple type
+    oneOf(...widened)
+    expectTypeOf(oneOf(...sizes)).toEqualTypeOf<Type<'S' | 'M'>>()
+  })
+
+  it('needs at least one value: a type error, and a throw for untyped callers', () => {
+    // @ts-expect-error: the value list is a non-empty tuple
     expect(() => oneOf()).toThrow('oneOf needs at least one value')
   })
 })
