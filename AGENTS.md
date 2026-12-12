@@ -20,9 +20,18 @@ This is built on a **$20/mo Claude Pro plan** — budget is a first-class constr
 
 - **A single agent, interactive**, working one issue at a time (`gh issue list`) against the gate. The 3-tier autonomy above keeps permission round-trips low, which saves tokens versus strict pairing. Use a cheaper model for implementation grind; reserve a stronger model for design/placement calls.
 - **tech-lead orchestration** (Opus orchestrator + Sonnet subagents) only for large, well-specified chunks (e.g. a whole Phase-B adapter) — not for small interactive iterations, where spawn/parse overhead dominates. Net savings are unproven; measure before relying on it.
-- **Avoid token-multiplying orchestration** (Dynamic Workflows / Sandcastle-style parallel multi-agent runs) — parked until budget allows.
+- **Avoid token-multiplying orchestration** (Dynamic Workflows / Sandcastle-style parallel multi-agent runs) — parked until budget allows. The one exception is the per-PR tribe review below: three read-only reviewers, once per review round.
 
 The runner (single agent vs. tech-lead vs. something else) is a swappable implementation detail. What's non-negotiable is the gate suite and an independent evaluator, not any particular orchestration tool.
+
+## PR review: tribe of TS-library mentors
+
+**Every PR gets a tribe review before it leaves draft.** FormFrame's product is its type surface, so a green gate isn't enough. Run the [`tribe-of-ts-lib-mentors-review`](./.claude/skills/tribe-of-ts-lib-mentors-review/SKILL.md) skill (`/tribe-of-ts-lib-mentors-review` in Claude Code) against the PR's merge-base with `main`. It is the independent evaluator from ADR 009 for PRs: three read-only reviewers (adversarial, type-DX, library-author) whose reviews you don't get to grade yourself.
+
+- The skill lives in this repo as a dependency. Agents without Claude Code skills read that `SKILL.md` and follow it by hand.
+- The aggregated review goes to `history/<YYYY-MM-DD>-<slug>-tribe-review.md`. Link it from the PR.
+- File the consensus findings as GitHub issues (or fix them in the PR) before marking it ready.
+- After substantial follow-up commits, run another round and tell the reviewers what the last round already fixed, so they verify those fixes instead of re-reporting them.
 
 ## Issue Tracking with GitHub Issues
 
