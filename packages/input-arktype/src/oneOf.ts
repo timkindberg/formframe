@@ -15,9 +15,15 @@ export type OneOfValue = string | number | null
  * messages and `toJsonSchema()` `enum` follow the written order too.
  *
  * Put `null` in the list (`oneOf('a', 'b', null)`) rather than calling
- * `.or('null')`: `.or` builds a new, normalized union and drops the order.
+ * `.or('null')`. Any set operation builds a new, normalized union and drops the
+ * order: `.or`, `.exclude`, `.extract`.
+ *
+ * Use one primitive per call: all strings or all numbers (plus `null`). A form
+ * submits strings, so a mixed set like `oneOf('a', 1)` can't be coerced back.
+ * Spreading an array needs `as const` (`oneOf(...sizes)` with
+ * `const sizes = ['S', 'M'] as const`).
  */
-export function oneOf<const T extends readonly OneOfValue[]>(
+export function oneOf<const T extends readonly [OneOfValue, ...OneOfValue[]]>(
   ...values: T
 ): Type<T[number]> {
   if (values.length === 0) {
@@ -26,5 +32,5 @@ export function oneOf<const T extends readonly OneOfValue[]>(
   return type.schema({
     branches: values.map((unit) => ({ unit })),
     ordered: true,
-  }) as unknown as Type<T[number]>
+  }) as Type<T[number]>
 }

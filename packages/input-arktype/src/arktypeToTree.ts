@@ -18,10 +18,18 @@ import { compileRoot } from './compile'
  * `unknown`. Path/value narrowing off the ArkType type (input-zod's `infer.ts`
  * counterpart) is a follow-up. The brand is a compile-time phantom (ADR 048 §3),
  * so the runtime value is an ordinary tree and the cast is honest.
+ *
+ * `S` takes any object type, including one exported from a `scope(…)` (whose
+ * second type parameter isn't `{}`); a non-object root (`type('string')`,
+ * `oneOf(…)`) is a compile error. An array root is still an object to the type
+ * system and throws at runtime.
  */
-export function arktypeToTree(schema: Type): TypedTree<FormShape, Type> {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- any scope
+export function arktypeToTree<S extends Type<object, any>>(
+  schema: S
+): TypedTree<FormShape, Type> {
   return present<Type>(
-    compileRoot(schema),
+    compileRoot(schema as unknown as Type),
     defaultPresentation
   ) as unknown as TypedTree<FormShape, Type>
 }

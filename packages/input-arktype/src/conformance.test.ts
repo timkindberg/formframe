@@ -3,7 +3,7 @@
 // The oracle (@formframe/input-conformance) defines schema-language-NEUTRAL
 // expected trees; here we express each scenario in ArkType and assert
 // arktypeToTree produces the oracle's tree. The exhaustive `Record<ScenarioId,
-// Type>` makes TypeScript fail the build if a scenario is left uncovered.
+// Type<object>>` makes TypeScript fail the build if a scenario is left uncovered.
 //
 // Requiredness is where the idioms differ: an ArkType key is required unless
 // spelled `'key?'`, so scenarios the oracle marks `required: false` use `?` keys —
@@ -21,7 +21,7 @@ import {
 import { arktypeToTree } from './arktypeToTree'
 import { oneOf } from './oneOf'
 
-const schemas: Record<ScenarioId, Type> = {
+const schemas: Record<ScenarioId, Type<object>> = {
   'scalar-string': type({ 'name?': 'string' }),
   'string-constraints': type({ 'handle?': '3 <= string <= 20' }),
   'email-format': type({ 'email?': 'string.email' }),

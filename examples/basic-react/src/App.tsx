@@ -22,6 +22,7 @@ import RecipeTanStackFormJSONSchema from './Recipe_TanStackForm_JSONSchema'
 import RecipeTanStackFormZod from './Recipe_TanStackForm_Zod'
 import RecipeNativeFormJSONSchema from './Recipe_NativeForm_JSONSchema'
 import RecipeNativeFormZod from './Recipe_NativeForm_Zod'
+import RecipeNativeFormArkType from './Recipe_NativeForm_ArkType'
 import RecipeFieldModeJSONSchema from './Recipe_FieldMode_JSONSchema'
 
 const examples = [
@@ -99,6 +100,11 @@ const examples = [
     id: 'native-zod',
     name: 'Recipe · Native · Zod',
     component: RecipeNativeFormZod,
+  },
+  {
+    id: 'native-arktype',
+    name: 'Recipe · Native · ArkType',
+    component: RecipeNativeFormArkType,
   },
   {
     id: 'field-mode',

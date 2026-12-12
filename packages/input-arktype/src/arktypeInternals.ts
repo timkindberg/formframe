@@ -13,7 +13,8 @@
 //   it NORMALIZES branch order (unions are unordered), so `'red' | 'green' | 'blue'`
 //   reads back as blue, green, red. A union built with `inner.ordered: true` (what
 //   `oneOf` makes) keeps its branches as written.
-// - `morph`: a pipe/transform
+// - `morph`: a pipe/transform, with its input side on `in` and output on `out`
+// - `alias`: a reference to a scope type (`'User'` inside a cyclic scope)
 //
 // An object's `structure` keeps the declared key order in `keyOrder` and its props
 // in `byKey` (each `required` or `optional`, the latter maybe carrying a `default`).
@@ -39,6 +40,8 @@ interface ArkRefinement {
   kind: string
   rule?: unknown
   exclusive?: boolean
+  /** A `pattern` refinement's regex flags (`/abc/i` → `'i'`). */
+  flags?: string
   meta: ArkMeta
 }
 
@@ -81,6 +84,9 @@ export interface ArkNode {
   basis?: ArkNode | null
   refinements?: readonly ArkRefinement[]
   structure?: ArkStructure
+  // morph
+  in?: ArkNode
+  out?: ArkNode
 }
 
 /** The single cast into the node view of a `Type`. */
@@ -94,20 +100,81 @@ export function asType(node: ArkNode): Type {
   return node as unknown as Type
 }
 
-function isNullUnit(node: ArkNode): boolean {
-  return node.kind === 'unit' && node.unit === null
+/** The node kinds a value can be in ArkType 3.0.x. Anything else means ArkType
+ * changed its internals under us: fail loudly rather than render wrong fields. */
+const VALUE_KINDS = new Set([
+  'intersection',
+  'domain',
+  'proto',
+  'unit',
+  'union',
+  'morph',
+  'alias',
+])
+
+/** Tested against ArkType 3.0.x; named in every internals-drift error. */
+const TESTED = 'arktype 3.0.x'
+
+function assertValueKind(node: ArkNode): void {
+  if (!VALUE_KINDS.has(node.kind)) {
+    throw new Error(
+      `@formframe/input-arktype: unrecognized ArkType node kind "${node.kind}" at "${node.expression}" (tested with ${TESTED})`
+    )
+  }
+}
+
+function isEmptyUnit(node: ArkNode): boolean {
+  return node.kind === 'unit' && (node.unit === null || node.unit === undefined)
+}
+
+/** True when the declared node admits `undefined` (`T | undefined`): the key may be
+ * left out, so the field is not required. */
+export function acceptsUndefined(node: ArkNode): boolean {
+  return (
+    node.kind === 'union' &&
+    (node.branches ?? []).some((b) => b.kind === 'unit' && b.unit === undefined)
+  )
 }
 
 /**
- * The branches a value can take, with `null` peeled off: the ArkType analogue of
+ * The side of a morph a form collects. A form holds the morph's INPUT, so a
+ * structural pipe (`type({ … }).pipe(fn)`) compiles from `in`. A coercing morph
+ * (`string.numeric.parse`, `string.date.parse`, `.to('number >= 18')`) reads its
+ * OUTPUT, the way input-zod reads `z.coerce.number()` as a number: the control is a
+ * number/date input, the browser submits a string, and the morph parses it. A
+ * string → string morph (`string.trim`, `.to('string >= 2')`) reads its output
+ * too, so constraints written on `.to(…)` reach the input.
+ */
+function formSide(node: ArkNode): ArkNode {
+  if (node.kind !== 'morph') return node
+  const input = node.in
+  const output = node.out
+  if (!input) return node
+  if (
+    output &&
+    isDomain(input, 'string') &&
+    (isDomain(output, 'number') ||
+      isDomain(output, 'string') ||
+      isProto(output, Date))
+  ) {
+    return output
+  }
+  return input
+}
+
+/**
+ * The branches a value can take, with `null` and `undefined` peeled off and each
+ * morph replaced by the side a form collects (`formSide`): the ArkType analogue of
  * Zod's wrapper chain. `string | null` → `[string]`; `boolean` → `[false, true]`;
  * a non-union → `[node]`. `null` never makes a key optional: like Zod's
  * `.nullable()`, the key stays required and only its value may be null.
+ * `undefined` does (see `acceptsUndefined`).
  */
 export function unwrap(node: ArkNode): readonly ArkNode[] {
-  if (node.kind !== 'union' || !node.branches) return [node]
-  const branches = node.branches.filter((b) => !isNullUnit(b))
-  return branches.length ? branches : node.branches
+  assertValueKind(node)
+  if (node.kind !== 'union' || !node.branches) return [formSide(node)]
+  const branches = node.branches.filter((b) => !isEmptyUnit(b))
+  return (branches.length ? branches : node.branches).map(formSide)
 }
 
 /** The single node a branch list reduces to, if it is exactly one. */
@@ -148,6 +215,11 @@ export function shapeOf(branches: readonly ArkNode[]): ShapeKind {
   const node = single(branches)
   if (!node || node.kind !== 'intersection' || !node.structure) return 'leaf'
   const { structure } = node
+  if (!Array.isArray(structure.keyOrder)) {
+    throw new Error(
+      `@formframe/input-arktype: ArkType structure at "${node.expression}" has no keyOrder (tested with ${TESTED})`
+    )
+  }
   if (isProto(node, Array)) {
     const seq = structure.sequence
     const homogeneous =
@@ -270,11 +342,22 @@ function isKeywordRefinement(r: ArkRefinement): boolean {
   return r.meta.keyword !== undefined || r.meta.format !== undefined
 }
 
+/** A numeric bound the author wrote, not the ±MAX_SAFE_INTEGER range ArkType adds
+ * to `number.integer` / `string.integer.parse` (which carries no keyword tag). */
+function isAuthoredBound(r: ArkRefinement): boolean {
+  return (
+    typeof r.rule === 'number' &&
+    Math.abs(r.rule) !== Number.MAX_SAFE_INTEGER &&
+    !isKeywordRefinement(r)
+  )
+}
+
 /**
  * Read the neutral scalar facts of a (null-peeled) leaf. Unit branches settle the
  * primitive from their values (`false | true` is the boolean). Anything this MVP
- * doesn't model (a morph, a non-unit union, `unknown`, `bigint`, a record, a
- * tuple) degrades to a plain string, as in input-zod.
+ * doesn't model (a non-coercing morph's opaque output, a non-unit union,
+ * `unknown`, `bigint`, a record, a tuple, a scope `alias`) degrades to a plain
+ * string, as in input-zod.
  */
 export function readScalar(branches: readonly ArkNode[]): ScalarInfo {
   if (isUnitBranches(branches)) {
@@ -291,16 +374,19 @@ export function readScalar(branches: readonly ArkNode[]): ScalarInfo {
 
   if (isDomain(node, 'number')) {
     const info: ScalarInfo = { primitive: 'number' }
+    let min: ArkRefinement | undefined
+    let max: ArkRefinement | undefined
     for (const r of refinementsOf(node)) {
       if (r.kind === 'divisor' && r.rule === 1) info.primitive = 'integer'
-      // An exclusive bound (`number > 0`) still maps to the inclusive HTML hint,
-      // the same approximation input-zod makes for `.positive()`.
-      else if (r.kind === 'min' && typeof r.rule === 'number') {
-        info.minimum = r.rule
-      } else if (r.kind === 'max' && typeof r.rule === 'number') {
-        info.maximum = r.rule
-      }
+      else if (r.kind === 'min' && isAuthoredBound(r)) min = r
+      else if (r.kind === 'max' && isAuthoredBound(r)) max = r
     }
+    // An exclusive bound is exact for an integer (`< 10` is `<= 9`). For a float it
+    // maps to the inclusive HTML hint, the same approximation input-zod makes for
+    // `.positive()`.
+    const step = info.primitive === 'integer' ? 1 : 0
+    if (min) info.minimum = (min.rule as number) + (min.exclusive ? step : 0)
+    if (max) info.maximum = (max.rule as number) - (max.exclusive ? step : 0)
     return info
   }
 
@@ -311,12 +397,15 @@ export function readScalar(branches: readonly ArkNode[]): ScalarInfo {
     if (max !== undefined) info.maxLength = max
     const format = readFormat(node)
     if (format) info.format = format
-    // HTML takes one pattern: the first author-written one wins.
+    // HTML takes one pattern: the first author-written one wins. A pattern with
+    // `i`/`m`/`s` flags can't be expressed as an HTML `pattern` (it would reject
+    // input the validator accepts), so it stays validation-only.
     const pattern = refinementsOf(node).find(
       (r) =>
         r.kind === 'pattern' &&
         typeof r.rule === 'string' &&
-        !isKeywordRefinement(r)
+        !isKeywordRefinement(r) &&
+        !/[ims]/.test(r.flags ?? '')
     )
     if (pattern) info.pattern = pattern.rule as string
     return info

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { type } from 'arktype'
+import { scope, type } from 'arktype'
 import { arktypeToTree } from './arktypeToTree'
+import type { Type } from 'arktype'
 import { oneOf } from './oneOf'
 import { assertArrayNode, assertGroupNode } from './nodeTestUtils'
 import { inputCtl, choicegroupCtl } from './controlTestUtils'
@@ -14,7 +15,8 @@ describe('arktypeToTree', () => {
       expect(form.getAllFields()).toHaveLength(2)
     })
 
-    it('throws for a non-object root', () => {
+    it('rejects a non-object root: a type error, and a throw for an array root', () => {
+      // @ts-expect-error: the root must be an object type
       expect(() => arktypeToTree(type('string'))).toThrow(
         'arktypeToTree expects an ArkType object type at the root'
       )
@@ -33,6 +35,24 @@ describe('arktypeToTree', () => {
         type({ zeta: 'string', 'alpha?': 'string', mid: 'number' })
       )
       expect(form.children.map((c) => c.path)).toEqual(['zeta', 'alpha', 'mid'])
+    })
+
+    it('accepts a type exported from a scope', () => {
+      const $ = scope({
+        Size: () => oneOf('S', 'M', 'L'),
+        Shirt: { size: 'Size', 'note?': 'string' },
+      }).export()
+      const form = arktypeToTree($.Shirt)
+      expect(form.getField('size')?.facts.choices?.map((c) => c.value)).toEqual(
+        ['S', 'M', 'L']
+      )
+    })
+
+    it('throws on an ArkType node kind it doesn’t know (internals drift)', () => {
+      const drifted = { kind: 'mystery', expression: 'x', meta: {} }
+      expect(() => arktypeToTree(drifted as unknown as Type<object>)).toThrow(
+        'unrecognized ArkType node kind "mystery"'
+      )
     })
 
     it('skips symbol keys', () => {
@@ -96,6 +116,26 @@ describe('arktypeToTree', () => {
       const form = arktypeToTree(type({ a: 'boolean | null' }))
       expect(form.getField('a')?.facts.primitive).toBe('boolean')
     })
+
+    it('`T | undefined` compiles as T and is not required', () => {
+      const form = arktypeToTree(
+        type({
+          n: 'number | undefined',
+          c: "'x' | 'y' | undefined",
+          b: 'boolean | undefined',
+          both: 'number | null | undefined',
+        })
+      )
+      expect(form.getField('n')?.facts.primitive).toBe('number')
+      expect(form.getField('n')?.facts.constraints.required).toBe(false)
+      expect(form.getField('c')?.facts.choices?.map((o) => o.value)).toEqual([
+        'x',
+        'y',
+      ])
+      expect(inputCtl(form.getField('b')).attrs.type).toBe('checkbox')
+      expect(form.getField('both')?.facts.primitive).toBe('number')
+      expect(form.getField('both')?.facts.constraints.required).toBe(false)
+    })
   })
 
   describe('primitives, formats and constraints', () => {
@@ -144,6 +184,17 @@ describe('arktypeToTree', () => {
     it('an exclusive bound maps to the inclusive HTML hint (as input-zod does)', () => {
       const form = arktypeToTree(type({ n: 'number > 0' }))
       expect(form.getField('n')?.facts.constraints.minimum).toBe(0)
+    })
+
+    it('an exclusive integer bound is exact', () => {
+      const form = arktypeToTree(type({ n: '0 < number.integer < 10' }))
+      const { minimum, maximum } = form.getField('n')!.facts.constraints
+      expect([minimum, maximum]).toEqual([1, 9])
+    })
+
+    it('a regex with i/m/s flags stays validation-only (HTML pattern can’t carry flags)', () => {
+      const form = arktypeToTree(type({ code: /^abc$/i }))
+      expect(form.getField('code')?.facts.constraints.pattern).toBeUndefined()
     })
 
     it('a .narrow() predicate keeps the base facts', () => {
@@ -284,19 +335,96 @@ describe('arktypeToTree', () => {
     })
   })
 
+  describe('morphs compile to what the form collects', () => {
+    it('a parse morph reads its output: string.numeric.parse → number input', () => {
+      const form = arktypeToTree(type({ n: 'string.numeric.parse' }))
+      const field = form.getField('n')
+      expect(field?.facts.primitive).toBe('number')
+      expect(inputCtl(field).attrs.type).toBe('number')
+      // the browser submits a string, which the morph itself parses
+      expect(field?.facts.origin.schema.allows('42')).toBe(true)
+    })
+
+    it('.to(…) constraints reach the input, without ArkType’s safe-integer range', () => {
+      const form = arktypeToTree(
+        type({ age: type('string.integer.parse').to('number >= 18') })
+      )
+      const { constraints } = form.getField('age')!.facts
+      expect(constraints.minimum).toBe(18)
+      expect(constraints.maximum).toBeUndefined()
+    })
+
+    it('string.integer.parse → integer with no bounds', () => {
+      const form = arktypeToTree(type({ n: 'string.integer.parse' }))
+      const field = form.getField('n')!
+      expect(field.facts.primitive).toBe('integer')
+      expect(field.facts.constraints.minimum).toBeUndefined()
+    })
+
+    it('string.date.parse → date input', () => {
+      const form = arktypeToTree(type({ d: 'string.date.parse' }))
+      expect(inputCtl(form.getField('d')).attrs.type).toBe('date')
+    })
+
+    it('a string → string morph keeps .to(…) lengths and drops the trim regex', () => {
+      const form = arktypeToTree(
+        type({ a: type('string.trim').to('string >= 2'), b: 'string.trim' })
+      )
+      expect(form.getField('a')?.facts.constraints.minLength).toBe(2)
+      expect(form.getField('b')?.facts.constraints.pattern).toBeUndefined()
+    })
+
+    it('an object or array pipe compiles from its input', () => {
+      const form = arktypeToTree(
+        type({
+          addr: type({ street: 'string', zip: 'string' }).pipe((a) => a),
+          tags: type('string[]').pipe((t) => t),
+        })
+      )
+      expect(form.getField('addr.zip')?.path).toBe('addr.zip')
+      assertArrayNode(form.children.find((c) => c.path === 'tags'))
+    })
+
+    it('a morph prop under an object .narrow() is read from its input side (ArkType keeps no per-prop morph)', () => {
+      const form = arktypeToTree(
+        type({ n: 'string.integer.parse', b: 'string' }).narrow(() => true)
+      )
+      // .narrow on an object with a morph prop makes the whole object a morph;
+      // its `in` holds each prop's input type only, so `n` is a string.
+      expect(form.getField('n')?.facts.primitive).toBe('string')
+      expect(form.children.map((c) => c.path)).toEqual(['n', 'b'])
+    })
+
+    it('a root pipe compiles from its input', () => {
+      const form = arktypeToTree(type({ a: 'string' }).pipe((o) => o))
+      expect(form.getField('a')?.facts.primitive).toBe('string')
+    })
+  })
+
   describe('degraded shapes compile to a plain string input', () => {
     it.each([
       ['a non-literal union', type('string | number')],
       ['a record', type('Record<string, string>')],
       ['unknown', type('unknown')],
       ['bigint', type('bigint')],
-      ['a morph', type('string.numeric.parse')],
+      ['a morph with an opaque output', type('string').pipe((s) => s.length)],
+      [
+        'a discriminated union of objects',
+        type({ kind: "'a'", x: 'string' }).or({ kind: "'b'", y: 'number' }),
+      ],
     ])('%s', (_label, x) => {
       const form = arktypeToTree(type({ x }))
       const field = form.getField('x')
       expect(field?.facts.primitive).toBe('string')
       expect(field?.facts.choices).toBeUndefined()
       expect(inputCtl(field).attrs.type).toBe('text')
+    })
+
+    it('a recursive scope reference', () => {
+      const $ = scope({ User: { name: 'string', 'parent?': 'User' } }).export()
+      const form = arktypeToTree($.User)
+      expect(form.getField('parent')?.facts.primitive).toBe('string')
+      expect(form.getField('name')?.facts.primitive).toBe('string')
     })
 
     it('a tuple', () => {
