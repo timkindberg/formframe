@@ -81,6 +81,8 @@ See `architecture_records/` for detailed design rationale. And add new ones when
 
 This project runs as a **verification-gated autonomous loop** (ADR 009) — superseding the earlier strict-pairing philosophy. **Autonomy is bounded by verifiability**: decide alone on anything the gate suite (`npm run gate` = typecheck + lint + test) can catch you getting wrong; propose an ADR and proceed for a new abstraction/seam/public-API change (only once a second implementation forces it — ADR 008); stop and escalate for crossing the stubborn Core boundary, changing the golden-scenario set, adding a heavy dependency, anything that can't be made green, or deleting existing work. See `AGENTS.md` for the full tier breakdown.
 
+**PR review:** every PR gets a `/tribe-of-ts-lib-mentors-review` round before it leaves draft (skill vendored at `.claude/skills/`; rules in `AGENTS.md`).
+
 **Budget posture:** built on a $20/mo Claude Pro plan. Favor a single agent working against the free gate; use cheaper models for grind; reserve tech-lead/subagent orchestration for large, well-specified chunks; avoid token-multiplying parallel orchestration (Dynamic Workflows / Sandcastle are parked).
 
 Store AI planning documents in `history/` directory, not repo root.
